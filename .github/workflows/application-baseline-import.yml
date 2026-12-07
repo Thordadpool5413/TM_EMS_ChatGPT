@@ -1,0 +1,56 @@
+name: Application baseline import
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, baseline/bootstrap-import]
+  workflow_dispatch:
+    inputs:
+      source_revision:
+        description: Reviewed source main commit SHA
+        required: true
+        default: '931ae3defb8c47b2c5f7b361419bed96a7478e91'
+        type: string
+      source_tree:
+        description: Reviewed source root tree SHA
+        required: true
+        default: 'cdbfc6e63342833a81158a39d2cbc1f8e6819efb'
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: baseline-import-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify-bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p 'test_import_baseline.py' -v
+      - run: python3 -m py_compile scripts/import_baseline.py
+  import-reviewed-baseline:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'Thordadpool5413/TM_EMS_ChatGPT'
+    needs: verify-bootstrap
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Check repository privacy before fetching any source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/Thordadpool5413/TM_EMS_ChatGPT --jq '.private and (.visibility == "private")')" = true
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import and independently verify Git objects and references
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REVISION: ${{ inputs.source_revision }}
+          SOURCE_TREE: ${{ inputs.source_tree }}
+        run: python3 scripts/import_baseline.py
